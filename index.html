@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HallimONOFF (자기조절 잠금 어플)</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons for Beautiful UI -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@300;400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Pretendard', sans-serif;
+    }
+    /* Smooth transition for lock screen overlay */
+    .lock-overlay {
+      transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex justify-between items-center">
+      <div class="flex items-center space-x-2">
+        <div class="bg-indigo-600 text-white p-2 rounded-xl">
+          <i class="fa-solid fa-mobile-screen-button text-lg"></i>
+        </div>
+        <span class="font-bold text-lg tracking-tight text-slate-900">HallimONOFF <span class="text-xs font-normal text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full ml-1">자기조절</span></span>
+      </div>
+      <div id="userInfoHeader" class="text-sm font-medium text-slate-600 hidden">
+        <!-- Will be filled dynamically -->
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="flex-grow max-w-4xl w-full mx-auto p-4 flex flex-col justify-center">
+    
+    <!-- Connection Loading Indicator -->
+    <div id="loadingScreen" class="text-center py-12">
+      <div class="inline-block animate-spin rounded-full h-10 w-10 border-4 border-indigo-600 border-t-transparent mb-4"></div>
+      <p class="text-slate-600 font-medium">서버 연결 중입니다...</p>
+    </div>
+
+    <!-- Error Toast Notification (Custom replacement for alert) -->
+    <div id="toast" class="fixed bottom-5 left-1/2 transform -translate-x-1/2 bg-slate-900 text-white px-6 py-3 rounded-xl shadow-2xl flex items-center space-x-2 z-50 opacity-0 pointer-events-none transition-all duration-300">
+      <i id="toastIcon" class="fa-solid fa-circle-info text-indigo-400"></i>
+      <span id="toastMessage" class="text-sm font-medium">메시지</span>
+    </div>
+
+    <!-- 1. Role Selection Screen (Initially Hidden until Firebase auth loads) -->
+    <section id="roleSelectionScreen" class="hidden max-w-md mx-auto w-full bg-white p-8 rounded-3xl shadow-xl border border-slate-100 text-center">
+      <h2 class="text-2xl font-extrabold text-slate-900 mb-2">반갑습니다! 😊</h2>
+      <p class="text-slate-500 mb-8 text-sm leading-relaxed">스마트폰 잠금 제어 시스템에 오신 것을 환영합니다. 먼저 사용하실 역할을 선택해 주세요.</p>
+      
+      <div class="grid grid-cols-1 gap-4 mb-6">
+        <button id="btnSelectTeacher" class="group relative flex flex-col items-center p-6 bg-indigo-50 hover:bg-indigo-100 border-2 border-indigo-200 hover:border-indigo-400 rounded-2xl transition-all duration-200 text-left">
+          <div class="absolute top-4 right-4 bg-indigo-600 text-white text-xs px-2.5 py-0.5 rounded-full font-bold">제어 권한</div>
+          <div class="bg-indigo-600 text-white p-4 rounded-full mb-3 group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-chalkboard-user text-2xl"></i>
+          </div>
+          <span class="font-bold text-lg text-slate-800 mb-1">선생님으로 시작하기</span>
+          <span class="text-xs text-slate-500 text-center">클래스를 개설하고 학생들의 잠금 시간을 원격 제어합니다.</span>
+        </button>
+
+        <button id="btnSelectStudent" class="group flex flex-col items-center p-6 bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-200 hover:border-emerald-400 rounded-2xl transition-all duration-200 text-left">
+          <div class="bg-emerald-600 text-white p-4 rounded-full mb-3 group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-user-graduate text-2xl"></i>
+          </div>
+          <span class="font-bold text-lg text-slate-800 mb-1">학생으로 참여하기</span>
+          <span class="text-xs text-slate-500 text-center">코드를 입력하고 클래스에 참가하여 자기조절 훈련을 시작합니다.</span>
+        </button>
+      </div>
+      <p class="text-xs text-slate-400">본 서비스는 실시간으로 상태를 공유합니다.</p>
+    </section>
+
+    <!-- 2. Teacher Creation Screen -->
+    <section id="teacherSetupScreen" class="hidden max-w-md mx-auto w-full bg-white p-8 rounded-3xl shadow-xl border border-slate-100">
+      <div class="flex items-center space-x-2 text-indigo-600 mb-4">
+        <button id="btnBackToRoleFromTeacher" class="hover:bg-slate-100 p-2 rounded-full transition-colors">
+          <i class="fa-solid fa-arrow-left"></i>
+        </button>
+        <span class="font-semibold text-sm">이전으로</span>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2">선생님 전용 설정</h2>
+      <p class="text-slate-500 mb-6 text-xs leading-relaxed">클래스를 개설하기 위해 방 정보와 이름을 입력해 주세요.</p>
+      
+      <div class="space-y-4 mb-6">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">선생님 이름</label>
+          <input type="text" id="teacherNameInput" placeholder="예: 김선생님" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">클래스 이름</label>
+          <input type="text" id="classNameInput" placeholder="예: 3학년 2반 국어시간" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+        </div>
+      </div>
+
+      <button id="btnCreateClass" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl shadow-lg hover:shadow-indigo-500/20 transition-all text-sm">
+        <i class="fa-solid fa-plus-circle mr-1.5"></i> 새로운 클래스 개설하기
+      </button>
+    </section>
+
+    <!-- 3. Teacher Dashboard Screen -->
+    <section id="teacherDashboard" class="hidden w-full space-y-6">
+      <!-- Session Summary Card -->
+      <div class="bg-gradient-to-r from-indigo-600 to-violet-600 text-white p-6 rounded-3xl shadow-xl">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div>
+            <span class="bg-white/20 text-white text-xs px-2.5 py-1 rounded-full font-semibold uppercase tracking-wider">선생님 모드</span>
+            <h2 id="dashboardClassName" class="text-2xl font-bold mt-2">클래스 로딩 중...</h2>
+            <p id="dashboardTeacherName" class="text-indigo-100 text-sm mt-1">담당 교사: -</p>
+          </div>
+          <div class="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10 text-center min-w-[150px]">
+            <p class="text-xs text-indigo-200 font-semibold uppercase">클래스 접속 코드</p>
+            <div class="flex items-center justify-center space-x-2 mt-1">
+              <span id="dashboardCode" class="text-2xl font-black tracking-widest text-white">- - - - - -</span>
+              <button id="btnCopyCode" class="text-white hover:text-indigo-200 active:scale-90 transition-transform">
+                <i class="fa-regular fa-copy"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Controls -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        
+        <!-- Setting Timer -->
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center space-x-2 mb-3 text-slate-800">
+              <div class="bg-indigo-100 text-indigo-600 p-2 rounded-lg">
+                <i class="fa-solid fa-clock"></i>
+              </div>
+              <h3 class="font-bold text-base">잠금 타이머 설정</h3>
+            </div>
+            <p class="text-xs text-slate-500 mb-4 leading-relaxed">학생들의 스마트폰을 제어할 시간을 설정하세요. 분 단위로 지정 가능합니다.</p>
+            
+            <div class="grid grid-cols-3 gap-2 mb-4">
+              <button onclick="setQuickTime(5)" class="bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 py-2 rounded-lg text-xs font-semibold transition-colors">5분</button>
+              <button onclick="setQuickTime(15)" class="bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 py-2 rounded-lg text-xs font-semibold transition-colors">15분</button>
+              <button onclick="setQuickTime(30)" class="bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 py-2 rounded-lg text-xs font-semibold transition-colors">30분</button>
+            </div>
+
+            <div class="relative flex items-center mb-4">
+              <input type="number" id="timerInput" value="10" min="1" max="180" class="w-full pl-4 pr-12 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-semibold">
+              <span class="absolute right-4 text-sm font-bold text-slate-400">분</span>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <button id="btnStartLock" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-xl shadow-md transition-all text-sm flex justify-center items-center">
+              <i class="fa-solid fa-lock mr-2"></i> 원격 잠금 시작
+            </button>
+            <button id="btnUnlockAll" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl shadow-md transition-all text-sm flex justify-center items-center">
+              <i class="fa-solid fa-unlock mr-2"></i> 전체 즉시 해제
+            </button>
+          </div>
+        </div>
+
+        <!-- Lock Control Panel (Real-time Status indicator) -->
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center space-x-2 mb-3">
+              <div class="bg-amber-100 text-amber-600 p-2 rounded-lg">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+              </div>
+              <h3 class="font-bold text-base">실시간 잠금 상태</h3>
+            </div>
+            <p class="text-xs text-slate-500 mb-6 leading-relaxed">선생님이 통제하는 전체 스마트폰 제어 현황입니다. 실시간 상태가 표기됩니다.</p>
+            
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-100 text-center flex flex-col justify-center items-center py-6">
+              <div id="dashboardStatusIcon" class="text-3xl text-slate-400 mb-2">
+                <i class="fa-solid fa-lock-open text-emerald-500"></i>
+              </div>
+              <div id="dashboardStatusText" class="text-base font-bold text-emerald-600">현재 해제 모드</div>
+              <div id="dashboardStatusTimer" class="text-sm font-semibold text-slate-500 mt-1">대기 중...</div>
+            </div>
+          </div>
+
+          <div class="text-center text-[10px] text-slate-400">
+            * 원격 잠금 시 학생들은 즉시 통제 화면으로 고정됩니다.
+          </div>
+        </div>
+
+        <!-- Real-time Connected Students List -->
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
+          <div class="flex justify-between items-center mb-3">
+            <div class="flex items-center space-x-2">
+              <div class="bg-emerald-100 text-emerald-600 p-2 rounded-lg">
+                <i class="fa-solid fa-users"></i>
+              </div>
+              <h3 class="font-bold text-base">학생 현황 (<span id="studentCount">0</span>명)</h3>
+            </div>
+            <span class="animate-pulse flex h-2.5 w-2.5 relative">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 mb-4 leading-relaxed">접속한 학생 목록입니다. 잠금 실행 시 자동 연동됩니다.</p>
+          
+          <div id="studentsList" class="flex-grow overflow-y-auto max-h-[160px] border border-slate-100 rounded-xl p-2 space-y-1 bg-slate-50 text-sm">
+            <!-- Dynamic list of students -->
+            <p class="text-slate-400 text-xs text-center py-6">접속한 학생이 아직 없습니다.</p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Settings / End session -->
+      <div class="flex justify-end">
+        <button id="btnEndClass" class="text-slate-400 hover:text-red-500 text-xs font-semibold flex items-center space-x-1 py-2 px-3 hover:bg-red-50 rounded-lg transition-all">
+          <i class="fa-solid fa-power-off"></i>
+          <span>클래스 종료 및 세션 닫기</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. Student Setup Screen -->
+    <section id="studentSetupScreen" class="hidden max-w-md mx-auto w-full bg-white p-8 rounded-3xl shadow-xl border border-slate-100">
+      <div class="flex items-center space-x-2 text-indigo-600 mb-4">
+        <button id="btnBackToRoleFromStudent" class="hover:bg-slate-100 p-2 rounded-full transition-colors">
+          <i class="fa-solid fa-arrow-left"></i>
+        </button>
+        <span class="font-semibold text-sm">이전으로</span>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2">클래스 참여하기</h2>
+      <p class="text-slate-500 mb-6 text-xs leading-relaxed">선생님이 발급해 주신 클래스 입장 코드와 학생 이름을 입력해 주세요.</p>
+      
+      <div class="space-y-4 mb-6">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">클래스 코드 (6자리 숫자)</label>
+          <input type="text" id="classCodeInput" maxlength="6" placeholder="예: 402910" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-center text-lg font-bold tracking-widest">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">학생 이름</label>
+          <input type="text" id="studentNameInput" placeholder="예: 홍길동" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+        </div>
+      </div>
+
+      <button id="btnJoinClass" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl shadow-lg hover:shadow-emerald-500/20 transition-all text-sm">
+        <i class="fa-solid fa-right-to-bracket mr-1.5"></i> 클래스 참가하기
+      </button>
+    </section>
+
+    <!-- 5. Student Dashboard Screen -->
+    <section id="studentDashboard" class="hidden w-full max-w-md mx-auto space-y-6">
+      <div class="bg-white border border-slate-200 p-6 rounded-3xl shadow-lg relative overflow-hidden">
+        <div class="absolute -right-6 -bottom-6 text-emerald-100 text-8xl opacity-30">
+          <i class="fa-solid fa-school"></i>
+        </div>
+        
+        <div class="relative z-10">
+          <div class="flex justify-between items-start mb-4">
+            <div>
+              <span class="bg-emerald-100 text-emerald-700 text-xs px-2.5 py-1 rounded-full font-bold">학생 모드 - 연결됨</span>
+              <h2 id="studentViewClassName" class="text-xl font-bold text-slate-900 mt-2">클래스명</h2>
+              <p id="studentViewTeacherName" class="text-xs text-slate-500 mt-0.5">지도교사: -</p>
+            </div>
+            <div class="bg-slate-100 px-3 py-1.5 rounded-xl text-center text-xs text-slate-600 font-semibold">
+              <i class="fa-solid fa-wifi text-emerald-500 mr-1 animate-pulse"></i> 실시간 연동
+            </div>
+          </div>
+
+          <div class="border-t border-slate-100 pt-4 mt-4 flex items-center justify-between text-sm">
+            <span class="text-slate-500">내 닉네임: <strong id="studentMyName" class="text-slate-800">-</strong></span>
+            <button id="btnLeaveClass" class="text-slate-400 hover:text-red-500 text-xs font-semibold flex items-center space-x-1 py-1 px-2 hover:bg-slate-50 rounded-lg">
+              <i class="fa-solid fa-arrow-right-from-bracket"></i>
+              <span>방 나가기</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Self-Regulation Guide / Motivational Quote -->
+      <div class="bg-slate-100 border border-slate-200 p-6 rounded-2xl flex items-start space-x-4">
+        <div class="text-indigo-600 text-xl pt-0.5">
+          <i class="fa-solid fa-lightbulb"></i>
+        </div>
+        <div>
+          <h4 class="font-bold text-slate-800 text-sm mb-1">선생님의 스마트폰 통제 상태를 대기 중입니다</h4>
+          <p class="text-xs text-slate-500 leading-relaxed">선생님이 수업 시간 동안 스마트폰 잠금을 제어할 예정입니다. 화면을 닫지 말고 대기해 주세요. 잠금이 진행되면 남은 시간 타이머가 연동됩니다.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 6. IMMERSIVE STUDENT LOCK OVERLAY SCREEN (CRITICAL INTERACTION) -->
+  <div id="studentLockOverlay" class="lock-overlay fixed inset-0 bg-slate-950/95 backdrop-blur-md z-50 flex flex-col justify-between p-6 opacity-0 pointer-events-none text-white transition-all duration-500">
+    
+    <!-- Top lock decoration -->
+    <div class="flex justify-between items-center w-full max-w-md mx-auto pt-4">
+      <span class="bg-red-500/10 text-red-400 border border-red-500/20 text-[10px] uppercase tracking-widest px-3 py-1 rounded-full font-bold">
+        <i class="fa-solid fa-triangle-exclamation mr-1 animate-pulse"></i> SMARTPHONE LOCK ACTIVE
+      </span>
+      <span class="text-xs text-slate-400" id="lockStudentIdentity">학생용 화면</span>
+    </div>
+
+    <!-- Center timer and locks -->
+    <div class="flex-grow flex flex-col justify-center items-center text-center max-w-md mx-auto">
+      <div class="relative mb-6">
+        <!-- Pulse radar effect -->
+        <div class="absolute inset-0 bg-red-600/20 rounded-full animate-ping"></div>
+        <div class="relative bg-red-600 text-white w-20 h-20 rounded-full flex items-center justify-center shadow-xl border-2 border-red-400">
+          <i id="lockStateIcon" class="fa-solid fa-lock text-3xl"></i>
+        </div>
+      </div>
+
+      <h1 class="text-2xl font-black tracking-tight mb-2">선생님이 잠금 장치를 활성화했습니다!</h1>
+      <p id="lockQuote" class="text-slate-400 text-xs px-6 mb-8 leading-relaxed max-w-xs">"목표를 정하는 것은 첫 번째 단계이고, 그 목표에 집중하는 것은 끝까지 가기 위한 비결입니다."</p>
+
+      <!-- Giant Digital Timer -->
+      <div class="bg-white/5 border border-white/10 rounded-3xl p-6 w-full max-w-xs backdrop-blur-sm shadow-inner">
+        <p class="text-xs text-red-400 font-bold uppercase tracking-wider mb-1">집중해야 하는 남은 시간</p>
+        <div id="lockTimer" class="text-5xl font-black tracking-widest font-mono text-white">00:00</div>
+        
+        <!-- Live status bar -->
+        <div class="w-full bg-slate-800 rounded-full h-1.5 mt-4 overflow-hidden">
+          <div id="lockProgressBar" class="bg-red-500 h-1.5 rounded-full" style="width: 100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom encouragement and emergency release -->
+    <div class="w-full max-w-md mx-auto text-center pb-4 space-y-4">
+      <p class="text-slate-500 text-[11px]">
+        본 잠금 기능은 선생님의 권한으로 실시간 동기화 제어됩니다.<br>
+        수업 및 자기조절 학습에 집중해 주세요.
+      </p>
+      
+      <!-- Emergency button with alert substitute -->
+      <div>
+        <button id="btnEmergency" class="bg-white/5 hover:bg-red-500/10 hover:text-red-400 border border-white/10 text-slate-400 text-xs font-bold py-2 px-4 rounded-xl transition-all">
+          <i class="fa-solid fa-triangle-exclamation mr-1"></i> 긴급 예외 요청 (교사 승인 필요)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Emergency Modal (Instead of Alert/Confirm) -->
+  <div id="emergencyModal" class="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+    <div class="bg-white text-slate-800 w-full max-w-sm rounded-3xl p-6 shadow-2xl space-y-4">
+      <div class="bg-amber-100 text-amber-600 w-12 h-12 rounded-2xl flex items-center justify-center text-xl mx-auto">
+        <i class="fa-solid fa-shield-halved"></i>
+      </div>
+      <div class="text-center">
+        <h3 class="text-lg font-bold">긴급 스마트폰 잠금 해제 요청</h3>
+        <p class="text-slate-500 text-xs mt-1.5 leading-relaxed">급하게 전화를 해야 하거나 응급 상황인 경우, 해제를 임시 요청하거나 선생님의 제어 없이 잠금을 임시 우회할 수 있습니다. (교사 기록 보관)</p>
+      </div>
+      <div class="space-y-2 pt-2">
+        <button id="btnConfirmEmergency" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 rounded-xl text-sm transition-all">
+          임시 해제 요청하기
+        </button>
+        <button id="btnCancelEmergency" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-2.5 rounded-xl text-sm transition-all">
+          취소하고 집중하기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-slate-100 border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+    <div class="max-w-4xl mx-auto px-4">
+      <p class="mb-1">© 2026 HallimONOFF - Smart Self-Regulation Service for Students.</p>
+      <p>본 앱은 학생 주도 자기조절 학습 및 스마트폰 과몰입 예방을 위해 무선 네트워크 실시간 상태 제어를 시뮬레이션 및 구현합니다.</p>
+    </div>
+  </footer>
+
+  <!-- Firebase & App Script logic -->
+  <script type="module">
+    // Import the required SDKs from CDN
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+    import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, collection, onSnapshot, query, where, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+    // Global variables from Canvas environment (fallback to sandbox default)
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'self-regulation-hallimonoff';
+    const firebaseConfig = JSON.parse(__firebase_config);
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // Dynamic states
+    let user = null;
+    let userRole = null; // 'teacher' or 'student'
+    let currentClassCode = null;
+    let className = "";
+    let teacherName = "";
+    let studentMyName = "";
+    let classListenerUnsubscribe = null;
+    let timerInterval = null;
+
+    // Toast Notification utility
+    function showToast(message, type = "info") {
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toastMessage');
+      const toastIcon = document.getElementById('toastIcon');
+
+      toastText.innerText = message;
+      
+      if (type === "success") {
+        toastIcon.className = "fa-solid fa-circle-check text-emerald-400";
+      } else if (type === "error") {
+        toastIcon.className = "fa-solid fa-circle-exclamation text-red-400";
+      } else {
+        toastIcon.className = "fa-solid fa-circle-info text-indigo-400";
+      }
+
+      toast.classList.remove('opacity-0', 'pointer-events-none');
+      toast.classList.add('opacity-100');
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'pointer-events-none');
+        toast.classList.remove('opacity-100');
+      }, 3000);
+    }
+
+    // Auth Initialization (MUST occur first to satisfy Rule 3)
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (error) {
+        console.error("Authentication failed:", error);
+        showToast("사용자 인증 과정에 실패했습니다.", "error");
+      }
+    };
+
+    onAuthStateChanged(auth, (firebaseUser) => {
+      user = firebaseUser;
+      document.getElementById('loadingScreen').classList.add('hidden');
+      if (user) {
+        document.getElementById('roleSelectionScreen').classList.remove('hidden');
+        document.getElementById('userInfoHeader').innerHTML = `<i class="fa-solid fa-circle-user text-indigo-500 mr-1.5"></i> ${user.uid.slice(0,6)}...`;
+        document.getElementById('userInfoHeader').classList.remove('hidden');
+      }
+    });
+
+    // Run auth immediately on startup
+    initAuth();
+
+    // Setup Navigation Routing
+    const screens = {
+      role: document.getElementById('roleSelectionScreen'),
+      teacherSetup: document.getElementById('teacherSetupScreen'),
+      teacherDash: document.getElementById('teacherDashboard'),
+      studentSetup: document.getElementById('studentSetupScreen'),
+      studentDash: document.getElementById('studentDashboard'),
+    };
+
+    function showScreen(screenKey) {
+      Object.keys(screens).forEach(key => {
+        if (key === screenKey) {
+          screens[key].classList.remove('hidden');
+        } else {
+          screens[key].classList.add('hidden');
+        }
+      });
+    }
+
+    // Role Selection Click Actions
+    document.getElementById('btnSelectTeacher').addEventListener('click', () => {
+      userRole = 'teacher';
+      showScreen('teacherSetup');
+    });
+
+    document.getElementById('btnSelectStudent').addEventListener('click', () => {
+      userRole = 'student';
+      showScreen('studentSetup');
+    });
+
+    document.getElementById('btnBackToRoleFromTeacher').addEventListener('click', () => {
+      userRole = null;
+      showScreen('role');
+    });
+
+    document.getElementById('btnBackToRoleFromStudent').addEventListener('click', () => {
+      userRole = null;
+      showScreen('role');
+    });
+
+    // Set Quick Lock Minutes helper for global context
+    window.setQuickTime = function(minutes) {
+      document.getElementById('timerInput').value = minutes;
+      showToast(`${minutes}분으로 타이머를 변경했습니다.`, "info");
+    };
+
+    // CLASS CREATION (TEACHER ACTION)
+    document.getElementById('btnCreateClass').addEventListener('click', async () => {
+      if (!user) return; // Guard Auth first (Rule 3)
+      
+      const teacherNameVal = document.getElementById('teacherNameInput').value.trim();
+      const classNameVal = document.getElementById('classNameInput').value.trim();
+
+      if (!teacherNameVal || !classNameVal) {
+        showToast("선생님 이름과 클래스 이름을 모두 입력해 주세요.", "error");
+        return;
+      }
+
+      teacherName = teacherNameVal;
+      className = classNameVal;
+
+      // Generate random 6-digit class code
+      const classCode = Math.floor(100000 + Math.random() * 900000).toString();
+      currentClassCode = classCode;
+
+      // Rule 1: Use strictly required path structures: /artifacts/{appId}/public/data/{collectionName}/{documentId}
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', classCode);
+
+      const newClassData = {
+        classCode: classCode,
+        className: className,
+        teacherName: teacherName,
+        teacherUid: user.uid,
+        status: 'unlocked', // unlocked, locked
+        lockUntil: null, // timestamp
+        lockDuration: 0, // minutes
+        students: [], // array of { uid, name, status }
+        updatedAt: Date.now()
+      };
+
+      try {
+        await setDoc(classDocRef, newClassData);
+        showToast("성공적으로 클래스가 생성되었습니다!", "success");
+        setupRealtimeSync(classCode, 'teacher');
+        showScreen('teacherDash');
+      } catch (e) {
+        console.error(e);
+        showToast("클래스 생성 실패: " + e.message, "error");
+      }
+    });
+
+    // CLASS JOINING (STUDENT ACTION)
+    document.getElementById('btnJoinClass').addEventListener('click', async () => {
+      if (!user) return; // Guard Auth first (Rule 3)
+
+      const classCodeVal = document.getElementById('classCodeInput').value.trim();
+      const studentNameVal = document.getElementById('studentNameInput').value.trim();
+
+      if (classCodeVal.length !== 6 || isNaN(classCodeVal)) {
+        showToast("올바른 6자리 숫자를 입력해 주세요.", "error");
+        return;
+      }
+      if (!studentNameVal) {
+        showToast("참여할 이름을 입력해 주세요.", "error");
+        return;
+      }
+
+      studentMyName = studentNameVal;
+      currentClassCode = classCodeVal;
+
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', classCodeVal);
+      
+      try {
+        const classDoc = await getDoc(classDocRef);
+        if (!classDoc.exists()) {
+          showToast("존재하지 않거나 만료된 클래스 코드입니다.", "error");
+          return;
+        }
+
+        const currentStudents = classDoc.data().students || [];
+        const isDuplicate = currentStudents.some(s => s.uid === user.uid);
+        
+        const newStudent = {
+          uid: user.uid,
+          name: studentMyName,
+          connected: true,
+          lastActive: Date.now()
+        };
+
+        let updatedStudents = [...currentStudents];
+        if (!isDuplicate) {
+          updatedStudents.push(newStudent);
+        } else {
+          updatedStudents = updatedStudents.map(s => s.uid === user.uid ? newStudent : s);
+        }
+
+        // Add to class document
+        await updateDoc(classDocRef, {
+          students: updatedStudents
+        });
+
+        showToast("클래스에 합류했습니다!", "success");
+        setupRealtimeSync(classCodeVal, 'student');
+        showScreen('studentDash');
+
+      } catch (e) {
+        console.error(e);
+        showToast("클래스 참여에 실패했습니다.", "error");
+      }
+    });
+
+    // REAL-TIME SYNC ENGINE (Both Teacher and Student rely on this)
+    function setupRealtimeSync(classCode, role) {
+      if (classListenerUnsubscribe) {
+        classListenerUnsubscribe(); // Unsubscribe existing
+      }
+
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', classCode);
+
+      classListenerUnsubscribe = onSnapshot(classDocRef, (docSnapshot) => {
+        if (!docSnapshot.exists()) {
+          showToast("연결된 클래스가 해제되었거나 끊어졌습니다.", "error");
+          resetAppState();
+          return;
+        }
+
+        const data = docSnapshot.data();
+        
+        if (role === 'teacher') {
+          updateTeacherDashboardUI(data);
+        } else if (role === 'student') {
+          updateStudentDashboardUI(data);
+        }
+      }, (error) => {
+        console.error("Realtime listen failed:", error);
+        showToast("실시간 정보를 불러오지 못했습니다.", "error");
+      });
+    }
+
+    // UPDATE TEACHER VIEW
+    function updateTeacherDashboardUI(data) {
+      document.getElementById('dashboardClassName').innerText = data.className;
+      document.getElementById('dashboardTeacherName').innerText = `담당 교사: ${data.teacherName}`;
+      document.getElementById('dashboardCode').innerText = data.classCode;
+
+      // Update student list
+      const studentsListDiv = document.getElementById('studentsList');
+      const studentCountSpan = document.getElementById('studentCount');
+      const students = data.students || [];
+
+      studentCountSpan.innerText = students.length;
+
+      if (students.length === 0) {
+        studentsListDiv.innerHTML = `<p class="text-slate-400 text-xs text-center py-6">접속한 학생이 아직 없습니다.</p>`;
+      } else {
+        studentsListDiv.innerHTML = '';
+        students.forEach(student => {
+          const statusText = student.connected ? "접속 중" : "자리 비움";
+          const statusColor = student.connected ? "bg-emerald-500" : "bg-amber-500";
+          
+          const studentItem = document.createElement('div');
+          studentItem.className = "flex justify-between items-center bg-white border border-slate-200 p-2.5 rounded-lg mb-1";
+          studentItem.innerHTML = `
+            <div class="flex items-center space-x-2">
+              <span class="w-2 h-2 rounded-full ${statusColor}"></span>
+              <span class="font-semibold text-slate-800">${student.name}</span>
+            </div>
+            <div class="text-[10px] text-slate-400 font-semibold uppercase">
+              ${statusText}
+            </div>
+          `;
+          studentsListDiv.appendChild(studentItem);
+        });
+      }
+
+      // Update lock state
+      const statusIcon = document.getElementById('dashboardStatusIcon');
+      const statusText = document.getElementById('dashboardStatusText');
+      const statusTimer = document.getElementById('dashboardStatusTimer');
+
+      if (data.status === 'locked') {
+        statusIcon.innerHTML = `<i class="fa-solid fa-lock text-red-500 animate-bounce"></i>`;
+        statusText.innerText = "잠금 진행 중";
+        statusText.className = "text-base font-bold text-red-600";
+        
+        // Start localized display timer if applicable
+        updateDashboardTimerDisplay(data.lockUntil);
+      } else {
+        statusIcon.innerHTML = `<i class="fa-solid fa-lock-open text-emerald-500"></i>`;
+        statusText.innerText = "현재 해제 모드";
+        statusText.className = "text-base font-bold text-emerald-600";
+        statusTimer.innerText = "원격 잠금 준비 완료";
+        if (timerInterval) clearInterval(timerInterval);
+      }
+    }
+
+    // UPDATE STUDENT VIEW & LOCK SCREEN ACTIVATION (CRITICAL EVENT)
+    function updateStudentDashboardUI(data) {
+      document.getElementById('studentViewClassName').innerText = data.className;
+      document.getElementById('studentViewTeacherName').innerText = `지도교사: ${data.teacherName} 선생님`;
+      document.getElementById('studentMyName').innerText = studentMyName;
+
+      // Handle lock Screen (On / Off UI shift)
+      const lockOverlay = document.getElementById('studentLockOverlay');
+      const lockTimer = document.getElementById('lockTimer');
+      const lockProgressBar = document.getElementById('lockProgressBar');
+      const lockStudentIdentity = document.getElementById('lockStudentIdentity');
+
+      lockStudentIdentity.innerText = `학생: ${studentMyName} | ${data.className}`;
+
+      if (data.status === 'locked') {
+        const remainingTime = data.lockUntil - Date.now();
+        if (remainingTime > 0) {
+          // Open lock screen
+          lockOverlay.classList.remove('opacity-0', 'pointer-events-none');
+          lockOverlay.classList.add('opacity-100');
+          
+          // Render Realtime clock
+          startStudentLockCountdown(data.lockUntil, data.lockDuration * 60 * 1000);
+        } else {
+          // Lock ended
+          closeLockOverlay();
+        }
+      } else {
+        // Unlocked
+        closeLockOverlay();
+      }
+    }
+
+    // Dashboard Timer Updater (Teacher side feedback)
+    function updateDashboardTimerDisplay(lockUntil) {
+      if (timerInterval) clearInterval(timerInterval);
+
+      const timerEl = document.getElementById('dashboardStatusTimer');
+      
+      timerInterval = setInterval(() => {
+        const remaining = lockUntil - Date.now();
+        if (remaining <= 0) {
+          timerEl.innerText = "시간이 완료되었습니다.";
+          clearInterval(timerInterval);
+          // Auto update status inside Firestore when teacher's UI notices timer expiration (collateral trigger)
+          autoUnlockClassOnExpiration();
+        } else {
+          const minutes = Math.floor(remaining / 60000);
+          const seconds = Math.floor((remaining % 60000) / 1000);
+          timerEl.innerText = `남은 시간: ${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+        }
+      }, 1000);
+    }
+
+    // Student Lock Countdown Controller
+    let studentCountInterval = null;
+    function startStudentLockCountdown(lockUntil, totalDurationMs) {
+      if (studentCountInterval) clearInterval(studentCountInterval);
+
+      const lockTimer = document.getElementById('lockTimer');
+      const progressBar = document.getElementById('lockProgressBar');
+
+      // Adaptive Motivational phrases to increase self-regulation quality
+      const quotes = [
+        "\"목표를 정하는 것은 첫 번째 단계이고, 그 목표에 집중하는 것은 끝까지 가기 위한 비결입니다.\"",
+        "\"잠시만 스마트폰을 멀리하고 나 자신과 내 주변에 집중하는 시간을 가집시다.\"",
+        "\"스마트폰을 제어할 수 있다면, 나의 미래 또한 제어할 수 있습니다.\"",
+        "\"자기조절력은 근육과 같습니다. 이 훈련을 통해 더욱 튼튼해질 것입니다.\""
+      ];
+      
+      // Randomly cycle motivational text on lock launch
+      document.getElementById('lockQuote').innerText = quotes[Math.floor(Math.random() * quotes.length)];
+
+      studentCountInterval = setInterval(() => {
+        const remaining = lockUntil - Date.now();
+        if (remaining <= 0) {
+          clearInterval(studentCountInterval);
+          closeLockOverlay();
+        } else {
+          const minutes = Math.floor(remaining / 60000);
+          const seconds = Math.floor((remaining % 60000) / 1000);
+          lockTimer.innerText = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+          
+          // Progress bar percentage calculation
+          const percentage = Math.max(0, Math.min(100, (remaining / totalDurationMs) * 100));
+          progressBar.style.width = `${percentage}%`;
+        }
+      }, 1000);
+    }
+
+    function closeLockOverlay() {
+      const lockOverlay = document.getElementById('studentLockOverlay');
+      lockOverlay.classList.add('opacity-0', 'pointer-events-none');
+      lockOverlay.classList.remove('opacity-100');
+      if (studentCountInterval) clearInterval(studentCountInterval);
+    }
+
+    // AUTO UNLOCK ON TARGET EXPIRATION
+    async function autoUnlockClassOnExpiration() {
+      if (!currentClassCode || userRole !== 'teacher') return;
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', currentClassCode);
+      try {
+        await updateDoc(classDocRef, {
+          status: 'unlocked',
+          lockUntil: null
+        });
+      } catch (e) {
+        console.error("Auto unlock execution error:", e);
+      }
+    }
+
+    // TEACHER: START THE LOCK SYSTEM NOW
+    document.getElementById('btnStartLock').addEventListener('click', async () => {
+      if (!user || userRole !== 'teacher' || !currentClassCode) return;
+
+      const durationMinutes = parseInt(document.getElementById('timerInput').value);
+      if (isNaN(durationMinutes) || durationMinutes < 1 || durationMinutes > 180) {
+        showToast("1분부터 180분 사이의 유효한 잠금 시간을 지정해 주세요.", "error");
+        return;
+      }
+
+      const lockUntilTimestamp = Date.now() + (durationMinutes * 60 * 1000);
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', currentClassCode);
+
+      try {
+        await updateDoc(classDocRef, {
+          status: 'locked',
+          lockDuration: durationMinutes,
+          lockUntil: lockUntilTimestamp,
+          updatedAt: Date.now()
+        });
+        showToast("학생 기기에 원격 즉각 원거리 잠금이 송출되었습니다!", "success");
+      } catch (e) {
+        console.error(e);
+        showToast("원격 제어 전송 오류: " + e.message, "error");
+      }
+    });
+
+    // TEACHER: FORCE UNLOCK IMMEDIATELY
+    document.getElementById('btnUnlockAll').addEventListener('click', async () => {
+      if (!user || userRole !== 'teacher' || !currentClassCode) return;
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', currentClassCode);
+
+      try {
+        await updateDoc(classDocRef, {
+          status: 'unlocked',
+          lockUntil: null,
+          lockDuration: 0,
+          updatedAt: Date.now()
+        });
+        showToast("모든 학생의 스마트폰 잠금을 즉시 해제했습니다.", "success");
+      } catch (e) {
+        console.error(e);
+        showToast("해제 패킷 전송 오류: " + e.message, "error");
+      }
+    });
+
+    // END CLASS (Teacher ends entire connection)
+    document.getElementById('btnEndClass').addEventListener('click', async () => {
+      if (!currentClassCode || userRole !== 'teacher') return;
+      
+      const confirmEnd = confirm("정말로 클래스를 영구 해제하고 세션을 끝내시겠습니까?");
+      if (!confirmEnd) return;
+
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', currentClassCode);
+
+      try {
+        await deleteDoc(classDocRef);
+        showToast("클래스 정보가 성공적으로 소멸되었습니다.", "info");
+        resetAppState();
+      } catch (e) {
+        console.error(e);
+        showToast("클래스 종료 실패", "error");
+      }
+    });
+
+    // STUDENT: LEAVE CLASS
+    document.getElementById('btnLeaveClass').addEventListener('click', async () => {
+      if (!currentClassCode || userRole !== 'student' || !user) return;
+
+      const confirmLeave = confirm("이 클래스에서 퇴장하시겠습니까? (선생님에게 기록이 남습니다)");
+      if (!confirmLeave) return;
+
+      const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', currentClassCode);
+
+      try {
+        const classSnap = await getDoc(classDocRef);
+        if (classSnap.exists()) {
+          const currentStudents = classSnap.data().students || [];
+          const updatedStudents = currentStudents.filter(s => s.uid !== user.uid);
+          await updateDoc(classDocRef, {
+            students: updatedStudents
+          });
+        }
+        showToast("클래스에서 성공적으로 퇴장했습니다.", "info");
+        resetAppState();
+      } catch (e) {
+        console.error(e);
+        resetAppState();
+      }
+    });
+
+    // EMERGENCY BYPASS & ALTERNATIVE ALERTS
+    const emergencyModal = document.getElementById('emergencyModal');
+    document.getElementById('btnEmergency').addEventListener('click', () => {
+      emergencyModal.classList.remove('hidden');
+    });
+
+    document.getElementById('btnCancelEmergency').addEventListener('click', () => {
+      emergencyModal.classList.add('hidden');
+    });
+
+    document.getElementById('btnConfirmEmergency').addEventListener('click', async () => {
+      emergencyModal.classList.add('hidden');
+      closeLockOverlay();
+      showToast("긴급 우회가 시작되었습니다. 3분간 스마트폰 사용이 임시 가능합니다.", "success");
+      
+      // Temporary disconnect tracking on server side if code matches
+      if (currentClassCode && user) {
+        const classDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'classes', currentClassCode);
+        try {
+          const classSnap = await getDoc(classDocRef);
+          if (classSnap.exists()) {
+            const currentStudents = classSnap.data().students || [];
+            const updatedStudents = currentStudents.map(s => {
+              if (s.uid === user.uid) {
+                return { ...s, connected: false, emergencyExit: true };
+              }
+              return s;
+            });
+            await updateDoc(classDocRef, { students: updatedStudents });
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      }
+    });
+
+    // INTERNAL RESET STATE
+    function resetAppState() {
+      if (classListenerUnsubscribe) {
+        classListenerUnsubscribe();
+        classListenerUnsubscribe = null;
+      }
+      if (timerInterval) clearInterval(timerInterval);
+      if (studentCountInterval) clearInterval(studentCountInterval);
+      
+      closeLockOverlay();
+      userRole = null;
+      currentClassCode = null;
+      className = "";
+      teacherName = "";
+      studentMyName = "";
+      
+      document.getElementById('teacherNameInput').value = '';
+      document.getElementById('classNameInput').value = '';
+      document.getElementById('classCodeInput').value = '';
+      document.getElementById('studentNameInput').value = '';
+
+      showScreen('role');
+    }
+
+    // CLIPBOARD COPY HELPER
+    document.getElementById('btnCopyCode').addEventListener('click', () => {
+      const codeSpan = document.getElementById('dashboardCode');
+      const tempInput = document.createElement('input');
+      tempInput.value = codeSpan.innerText;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast("클래스 접속 코드가 복사되었습니다! 학생들에게 공유하세요.", "success");
+    });
+
+  </script>
+</body>
+</html>
